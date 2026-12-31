@@ -47,7 +47,7 @@ def ensure_bucket(bucket):
     print(f"bucket: {bucket}")
 
 
-def deploy_lambda(name, source_path, handler, env=None, timeout=30):
+def deploy_lambda(name, source_path, handler, env=None, timeout=30, memory=None):
     lam = client("lambda")
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
@@ -60,6 +60,9 @@ def deploy_lambda(name, source_path, handler, env=None, timeout=30):
         "Timeout": timeout,
         "Environment": {"Variables": env or {}},
     }
+    if memory:
+        # 実AWSではメモリに比例してCPUも増える。計算系はここで速くできる
+        config["MemorySize"] = memory
     try:
         lam.get_function(FunctionName=name)
         lam.update_function_code(FunctionName=name, ZipFile=code)

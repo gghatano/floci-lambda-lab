@@ -289,7 +289,7 @@ curl "$(cat pipeline/dashboard-url.txt)?format=json"</code></pre>
 
 
 <section id="apps">
-  <h2><span class="no">6</span>サンプルアプリ集 — 典型パターン4種</h2>
+  <h2><span class="no">6</span>サンプルアプリ集 — 典型パターン5種</h2>
   <p class="lead">パイプライン（第5節）とは別の典型パターンを、独立したサンプルアプリとして
   <code>apps/</code> 以下に用意しました。各アプリは <code>setup.sh</code>（再実行可・冪等）と
   <code>demo.py</code>（動作確認）を持ち、2026-12-31にFloci上で全て実機確認済みです。</p>
@@ -303,6 +303,8 @@ curl "$(cat pipeline/dashboard-url.txt)?format=json"</code></pre>
       <td>EventBridge</td><td>非同期</td><td>定期バッチ、レポート生成</td></tr>
     <tr><td><a href="#app-notify">notify</a></td><td>通知・連携（pub/sub）</td>
       <td>SNS</td><td>非同期</td><td>ファンアウト、疎結合な連携</td></tr>
+    <tr><td><a href="#app-parallel">parallel-montecarlo</a></td><td>大量タスク並列処理</td>
+      <td>非同期invoke</td><td>非同期</td><td>スポットな大量計算、試行並列化</td></tr>
   </table>
 
   <h3 id="app-bookmark">6.1 bookmark-api — API + DB CRUD（漫画ブックマーク管理）</h3>
@@ -376,8 +378,46 @@ python apps/notify/demo.py
   <p><b>実AWSでの注意</b>: SNS→Lambdaはat-least-onceなので再配信前提で冪等に書きます。
   再試行ポリシーと購読側DLQを設定し、メッセージサイズ上限（256KB）と
   フィルタポリシーでの振り分けも検討してください。</p>
+
+  <h3 id="app-parallel">6.5 parallel-montecarlo — 大量タスク並列処理（モンテカルロ試行）</h3>
+  <pre><code>demo.py（非同期invokeを大量投入 = ファンアウト）
+  → Lambda: parallel-worker × N（実行環境が並列に増える）
+  → DynamoDB: lab-parallel-results（pk=run_id#trial_id）
+  → demo.py が集約（推定値・並列度・所要時間）</code></pre>
+  <p><b>何のパターンか</b>: スポットで大量の独立タスクを短時間で捌く並列化。
+  題材は「残り60試合を勝率58%で戦うチームが35勝以上でCS進出できる確率」の
+  モンテカルロ推定で、1タスク=20万シーズン試行に分割します。
+  投入は非同期invoke（<code>InvocationType="Event"</code>）で応答を待たずに投げるのが要点で、
+  Lambda側が実行環境を並列に増やして捌きます。結果は <code>run_id#trial_id</code> を
+  主キーに書くので再試行されても冪等で、開始・終了時刻と実行環境IDを記録するため
+  並列度を後から数字で観測できます。厳密値（二項分布）と答え合わせができる題材なので、
+  集約の正しさも検証できます。</p>
+  <pre><code>./apps/parallel-montecarlo/setup.sh
+python apps/parallel-montecarlo/demo.py              # 60タスク × 20万試行
+python apps/parallel-montecarlo/demo.py --tasks 100  # タスク数を変える
+# CS進出確率（モンテカルロ）: 0.5342 ± 0.0003（12,000,000試行）
+# CS進出確率（厳密値・二項分布）: 0.5340
+# 実行環境（コンテナ）数: 24 / 最大同時実行数: 24
+# 直列換算: 69.6秒 → 処理ウィンドウ: 4.4秒（約15.9倍）</code></pre>
+  <p><b>粒度の話</b>: 1タスクが小さすぎると起動・通信のオーバーヘッドが支配的になり、
+  大きすぎると並列度が上がらず遅いタスクが全体を引っ張ります（straggler）。
+  <code>--tasks</code> と <code>--inner</code> を変えて、並列化の効果がどう変わるか
+  実測してみてください。メモリ設定はCPU割り当てに比例するので、計算系は
+  メモリを上げる方が速く終わって安くなることもあります。</p>
+  <p><b>Flociでの制約（実測）</b>: SQSイベントソース経由ではFlociのポーラーが
+  1件ずつ直列に処理しました（実行環境1つ、最大同時実行1）。実AWSではSQS経由でも
+  同時実行はスケールするので、これはFloci側の再現限界です。そのためこのサンプルは
+  非同期invokeのファンアウトで並列化しています。並列度（24環境）はホストのCPUと
+  Flociのコンテナ管理に依存します。</p>
+  <p><b>実AWSでの注意</b>: 同時実行数にはアカウント上限があり、上限を超えた
+  非同期invokeはスロットリングされます。他の関数を圧迫しないよう予約済み同時実行で
+  上限を切るのが定石です。非同期invokeは失敗時に自動で2回まで再試行されるので、
+  最終失敗を拾う送信先（on-failure destination）やDLQを設定してください。
+  並列化しても総計算量は減らないため、コストは速さと引き換えに同じだけかかります。
+  集約を本格化するならStep FunctionsのMap（分散マップ）が定石です。</p>
   <div class="note">SQS・SNS・EventBridgeスケジュールも、すべてFlociでそのまま動きました。
-  代替実装は不要でした。</div>
+  代替実装は不要でした。ただしSQS経由の並列スケールだけは再現されず（6.5参照）、
+  並列処理サンプルは非同期invokeで実装しています。</div>
 </section>
 
 <section id="hands-on">
