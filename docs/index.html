@@ -91,7 +91,7 @@ a{color:var(--accent2)}
   <nav>
     <a href="#overview">概要</a><a href="#lambda">Lambdaとは</a><a href="#floci">Flociとは</a>
     <a href="#setup">環境構築</a><a href="#hello">hello関数</a><a href="#pipeline">パイプライン</a>
-    <a href="#hands-on">ハンズオン</a><a href="#pitfalls">つまずき</a><a href="#real-aws">実AWSとの違い</a>
+    <a href="#apps">サンプル集</a><a href="#hands-on">ハンズオン</a><a href="#pitfalls">つまずき</a><a href="#real-aws">実AWSとの違い</a>
   </nav>
 </header>
 
@@ -104,9 +104,10 @@ a{color:var(--accent2)}
   <a href="#setup">3. 環境構築</a>
   <a href="#hello">4. 最初のhello関数</a>
   <a href="#pipeline">5. パイプライン実例</a>
-  <a href="#hands-on">6. 段階別ハンズオン</a>
-  <a href="#pitfalls">7. つまずきポイント</a>
-  <a href="#real-aws">8. 実AWSとの違い</a>
+  <a href="#apps">6. サンプルアプリ集</a>
+  <a href="#hands-on">7. 段階別ハンズオン</a>
+  <a href="#pitfalls">8. つまずきポイント</a>
+  <a href="#real-aws">9. 実AWSとの違い</a>
   <a href="#refs">参考文献</a>
 </aside>
 
@@ -124,8 +125,8 @@ a{color:var(--accent2)}
   <div class="cards">
     <div class="card"><div class="k">学べる核心</div><div class="v">イベント駆動</div>
       <p>「どのサービスが、どんなJSONを渡してくるか」を知ることがLambda実務力の中心です。</p></div>
-    <div class="card"><div class="k">使うサービス</div><div class="v">Lambda / S3 / DynamoDB</div>
-      <p>Function URL・S3イベント通知も含め、全部ローカルでそのまま動きます。</p></div>
+    <div class="card"><div class="k">使うサービス</div><div class="v">Lambda / S3 / DynamoDB / SQS / SNS / EventBridge</div>
+      <p>Function URL・S3イベント・SQS・SNS・スケジュール実行まで、全部ローカルでそのまま動きます。</p></div>
     <div class="card"><div class="k">到達点</div><div class="v">自動集計ダッシュボード</div>
       <p>CSVを置くだけで処理・蓄積・表示まで走る仕組みを自分で再現できます。</p></div>
   </div>
@@ -286,8 +287,101 @@ curl "$(cat pipeline/dashboard-url.txt)?format=json"</code></pre>
   <div class="note">S3イベント通知・DynamoDB・Lambda Function URLは、すべてFlociでそのまま動きました。代替実装は不要でした。</div>
 </section>
 
+
+<section id="apps">
+  <h2><span class="no">6</span>サンプルアプリ集 — 典型パターン4種</h2>
+  <p class="lead">パイプライン（第5節）とは別の典型パターンを、独立したサンプルアプリとして
+  <code>apps/</code> 以下に用意しました。各アプリは <code>setup.sh</code>（再実行可・冪等）と
+  <code>demo.py</code>（動作確認）を持ち、2026-12-31にFloci上で全て実機確認済みです。</p>
+  <table>
+    <tr><th>アプリ</th><th>パターン</th><th>トリガー</th><th>同期/非同期</th><th>向く用途</th></tr>
+    <tr><td><a href="#app-bookmark">bookmark-api</a></td><td>API + DB CRUD</td>
+      <td>HTTP（Function URL）</td><td>同期</td><td>小規模API、管理画面の裏側</td></tr>
+    <tr><td><a href="#app-queue">job-queue</a></td><td>キュー非同期処理</td>
+      <td>SQS</td><td>非同期</td><td>重い処理、負荷平準化、リトライ</td></tr>
+    <tr><td><a href="#app-scheduled">scheduled-report</a></td><td>スケジュール実行</td>
+      <td>EventBridge</td><td>非同期</td><td>定期バッチ、レポート生成</td></tr>
+    <tr><td><a href="#app-notify">notify</a></td><td>通知・連携（pub/sub）</td>
+      <td>SNS</td><td>非同期</td><td>ファンアウト、疎結合な連携</td></tr>
+  </table>
+
+  <h3 id="app-bookmark">6.1 bookmark-api — API + DB CRUD（漫画ブックマーク管理）</h3>
+  <pre><code>curl / ブラウザ
+  → Function URL（HTTPS）
+  → Lambda: bookmark-api（ルーティング・検証）
+  → DynamoDB: lab-bookmarks</code></pre>
+  <p><b>何のパターンか</b>: Function URLでLambdaを直接HTTPS公開し、REST APIとして使う形。
+  API Gatewayなしで始められる代わり、ルーティング・検証・ステータスコードは関数側で書きます。
+  イベントの <code>requestContext.http.method</code> と <code>rawPath</code> で振り分け、
+  <code>title</code> 必須チェック（400）、存在しないID（404）、作成成功（201）を返します。</p>
+  <pre><code>./apps/bookmark-api/setup.sh
+python apps/bookmark-api/demo.py
+# POST /bookmarks -&gt; 201 {"pk": "8847fa72", "title": "あかね噺", "episode": "第120話", ...}
+# GET /bookmarks -&gt; 200 count: 1
+# PUT /bookmarks/{id} -&gt; 200 第121話
+# POST (titleなし) -&gt; 400 / DELETE -&gt; 200 / GET 削除後 -&gt; 404</code></pre>
+  <p><b>実AWSでの注意</b>: <code>AuthType=NONE</code> は誰でも叩ける公開APIです。本番ではIAM認証か
+  API Gateway + 認証を付け、実行ロールは対象テーブルへの必要操作だけに絞ります。
+  一覧の <code>scan</code> は件数が増えると高くつくので、キー設計とQueryを検討してください。</p>
+
+  <h3 id="app-queue">6.2 job-queue — キュー非同期処理（テキスト集計ジョブ）</h3>
+  <pre><code>ジョブ投入（send_message）
+  → SQS: lab-jobs ──失敗を繰り返す──→ DLQ: lab-jobs-dlq
+  → Lambda: job-worker（イベントソースマッピング）
+  → DynamoDB: lab-job-results</code></pre>
+  <p><b>何のパターンか</b>: 投入側は結果を待たず、Lambdaがキューをポーリングして処理します。
+  処理が遅くても投入側は詰まらず（負荷の平準化）、失敗したメッセージは可視性タイムアウト後に
+  再配信され、<code>maxReceiveCount=2</code> 回失敗するとDLQへ退避されます。
+  結果は <code>job_id</code> を主キーに書くので再処理されても冪等です。</p>
+  <pre><code>./apps/job-queue/setup.sh
+python apps/job-queue/demo.py
+# sent: job-xxxx-1 / job-xxxx-2 / job-xxxx-bad（textなし）
+# result: {"pk": "job-xxxx-2", "chars": "43", "words": "8", "top_words": "golf:3, ..."}
+# dlq messages: 1</code></pre>
+  <p><b>実AWSでの注意</b>: 可視性タイムアウトはLambdaタイムアウトより長く（目安6倍以上）。
+  バッチ処理では部分失敗応答（<code>ReportBatchItemFailures</code>）を使わないと1件の失敗で
+  全体が再処理されます。DLQの滞留はアラームで検知し、順序保証が要るならFIFOキューを選びます。</p>
+
+  <h3 id="app-scheduled">6.3 scheduled-report — スケジュール実行（ゴルフスコア集計）</h3>
+  <pre><code>EventBridge: lab-report-schedule（rate(1 minute)）
+  → Lambda: scheduled-report
+  → 入力 s3://lab-reports/input/scores.json を集計
+  → 出力 s3://lab-reports/reports/latest.txt</code></pre>
+  <p><b>何のパターンか</b>: サーバー常駐なしの定期バッチ（cronの置き換え）。
+  学習用に <code>rate(1 minute)</code> にしてあり、Flociでも実際に発火することを確認しました。
+  <code>latest.txt</code>（固定キー）とタイムスタンプ付きの両方を書くことで、参照と履歴を両立します。
+  demoは発火確認後にルールを無効化します（再開はsetup.sh再実行）。</p>
+  <pre><code>./apps/scheduled-report/setup.sh
+python apps/scheduled-report/demo.py
+# --- reports/latest.txt ---
+# ラウンド数: 4 / 平均スコア: 113.8 / ベスト: 110
+# rule disabled: lab-report-schedule</code></pre>
+  <p><b>実AWSでの注意</b>: 最小間隔は1分で、実行時刻は数十秒ずれることがあります。
+  失敗時の再試行とDLQを設定しないと失敗が静かに消えます。15分を超えるバッチは
+  Step FunctionsやECSの出番です。</p>
+
+  <h3 id="app-notify">6.4 notify — 通知・連携 pub/sub（漫画新刊通知）</h3>
+  <pre><code>publish（新刊情報JSON）
+  → SNS: lab-notifications
+  → Lambda: notify-logger（購読）
+  → DynamoDB: lab-notification-log</code></pre>
+  <p><b>何のパターンか</b>: 発行側は購読側を知らず、購読者を増やしても発行側は無変更です（疎結合）。
+  同じトピックにメール・SQS・Lambdaを並行購読するファンアウトもできます。
+  <code>MessageId</code> を主キーにすると再配信されても上書きで冪等になります。</p>
+  <pre><code>./apps/notify/setup.sh
+python apps/notify/demo.py
+# published: あかね噺 最新巻 / 波よ聞いてくれ 最新巻
+# logged: {"title": "あかね噺 最新巻", "release_date": "2027-01-05", ...}
+# total log count: 2</code></pre>
+  <p><b>実AWSでの注意</b>: SNS→Lambdaはat-least-onceなので再配信前提で冪等に書きます。
+  再試行ポリシーと購読側DLQを設定し、メッセージサイズ上限（256KB）と
+  フィルタポリシーでの振り分けも検討してください。</p>
+  <div class="note">SQS・SNS・EventBridgeスケジュールも、すべてFlociでそのまま動きました。
+  代替実装は不要でした。</div>
+</section>
+
 <section id="hands-on">
-  <h2><span class="no">6</span>段階別ハンズオン</h2>
+  <h2><span class="no">7</span>段階別ハンズオン</h2>
   <p class="lead">上から順に進めると、イベント駆動の感覚からAPI+DBの全体像まで掴めます。</p>
   <details open><summary>Level 1: 関数単体</summary>
     <ul>
@@ -328,7 +422,7 @@ curl "$(cat pipeline/dashboard-url.txt)?format=json"</code></pre>
 </section>
 
 <section id="pitfalls">
-  <h2><span class="no">7</span>つまずきポイント</h2>
+  <h2><span class="no">8</span>つまずきポイント</h2>
   <ul>
     <li><b>payloadの渡し方</b>: pip版AWS CLI v1 + Flociでは <code>--payload '{"name":...}'</code> の直接指定やbase64指定が通らなかった。<code>--payload fileb://payload.json</code> のファイル渡しが確実（実機確認済み）</li>
     <li><b>boto3が実AWSに行ってしまう</b>: Lambdaコンテナ内からFlociに届くアドレスは <code>localhost</code> ではない場合がある。Flociが注入する環境変数（<code>AWS_ENDPOINT_URL</code> 等）を見てエンドポイントを決める。本ラボのコードはその形にしてある</li>
@@ -342,7 +436,7 @@ curl "$(cat pipeline/dashboard-url.txt)?format=json"</code></pre>
 </section>
 
 <section id="real-aws">
-  <h2><span class="no">8</span>実AWSとの違い・移行時の注意</h2>
+  <h2><span class="no">9</span>実AWSとの違い・移行時の注意</h2>
   <table>
     <tr><th>観点</th><th>Floci（ローカル）</th><th>実AWS</th></tr>
     <tr><td>IAM権限評価</td><td>簡略化されている</td><td>厳密。ローカルで通っても権限エラーは起きる</td></tr>

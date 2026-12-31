@@ -11,6 +11,7 @@ Lambda / S3 / DynamoDB を触る学習環境。
 1. **hello関数** — 最初のLambda。invokeして挨拶を返し、S3への書き込みも確認できる
 2. **家計パイプライン** — CSVをS3にアップロードすると自動で処理・蓄積・集計され、
    ダッシュボード（Function URL）に反映される
+3. **サンプルアプリ集** — 典型パターン4種（下表）。各アプリにsetup/demo/README付き
 
 ```
 CSVアップロード
@@ -20,6 +21,20 @@ CSVアップロード
   → Lambda: dashboard（集計して自己完結HTMLを返す）
   → ブラウザ（Function URL）
 ```
+
+
+## サンプルアプリ一覧
+
+| アプリ | パターン | 題材 | 解説 |
+|---|---|---|---|
+| [hello](hello/) | 関数単体 | 挨拶 + S3書き込み | [第4節](https://gghatano.github.io/floci-lambda-lab/#hello) |
+| [pipeline](pipeline/) | イベント駆動 + DB + ダッシュボード | 家計CSV集計 | [第5節](https://gghatano.github.io/floci-lambda-lab/#pipeline) |
+| [apps/bookmark-api](apps/bookmark-api/) | API + DB CRUD | 漫画ブックマーク管理 | [6.1](https://gghatano.github.io/floci-lambda-lab/#app-bookmark) |
+| [apps/job-queue](apps/job-queue/) | キュー非同期処理（SQS + DLQ） | テキスト集計ジョブ | [6.2](https://gghatano.github.io/floci-lambda-lab/#app-queue) |
+| [apps/scheduled-report](apps/scheduled-report/) | スケジュール実行（EventBridge） | ゴルフスコア集計 | [6.3](https://gghatano.github.io/floci-lambda-lab/#app-scheduled) |
+| [apps/notify](apps/notify/) | 通知・連携 pub/sub（SNS） | 漫画新刊通知 | [6.4](https://gghatano.github.io/floci-lambda-lab/#app-notify) |
+
+各アプリは `./apps/<name>/setup.sh` でセットアップし、`python apps/<name>/demo.py` で動作確認できる。
 
 ## 前提
 
@@ -69,6 +84,7 @@ hello関数だけ試す場合は [解説サイトの第4節](https://gghatano.gi
 | `pipeline/process_upload.py` | 処理Lambda（CSV→DynamoDB） |
 | `pipeline/dashboard.py` | ダッシュボードLambda（集計HTML / JSON） |
 | `pipeline/samples/` | サンプルCSV 3個（架空の家計データ） |
+| `apps/` | サンプルアプリ4種 + 共通セットアップ補助 |
 | `docs/` | GitHub Pages用解説サイト |
 
 ## 動作確認記録（2026-12-31）
@@ -91,3 +107,10 @@ hello関数だけ試す場合は [解説サイトの第4節](https://gghatano.gi
 - Lambdaコンテナ内からFlociへの接続は、Flociが注入する環境変数
   （`AWS_ENDPOINT_URL` 等）を見てエンドポイントを決める実装になっている。
 - サンプルCSVは架空のデータ。実データを置かないこと（ダッシュボードは認証なし）。
+
+## サンプルアプリ動作確認記録（2026-12-31）
+
+- bookmark-api: POST 201 → GET 200 → PUT 200 → titleなし400 → DELETE 200 → GET 404
+- job-queue: 正常ジョブ2件を処理して結果をDynamoDBへ、不正ジョブ1件はDLQへ退避
+- scheduled-report: `rate(1 minute)` で実際に発火し、レポート生成（4ラウンド、平均113.8、ベスト110）。確認後にルール無効化
+- notify: 2件publishして通知ログ2件をDynamoDBへ蓄積

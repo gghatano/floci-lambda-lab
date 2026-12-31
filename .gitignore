@@ -5,3 +5,6 @@ __pycache__/
 payload.json
 out.json
 pipeline/dashboard-url.txt
+apps/*/api-url.txt
+apps/*/queue-url.txt
+apps/*/topic-arn.txt
