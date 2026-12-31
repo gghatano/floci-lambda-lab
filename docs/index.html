@@ -1,0 +1,379 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Flociで学ぶAWS Lambda — ローカル学習ラボ解説</title>
+<meta name="description" content="ローカルAWSエミュレータFlociで、課金なし・アカウントなしでAWS Lambdaを学ぶ。hello関数から、CSVアップロード→処理→DynamoDB蓄積→ダッシュボード反映のパイプラインまで。">
+<style>
+:root{
+  --bg:#f6f7f9; --surface:#fff; --text:#1a1d21; --muted:#5b6470; --border:#e2e6ea;
+  --accent:#e86a17; --accent2:#2563eb; --code-bg:#14181d; --code-text:#e8edf2;
+  --chip:#fff3e8; --shadow:0 1px 3px rgba(16,24,40,.08);
+}
+@media (prefers-color-scheme: dark){
+  :root{--bg:#101317;--surface:#1a1f26;--text:#e8edf2;--muted:#9aa7b4;--border:#2b333e;
+  --chip:#2b2118;--shadow:none;}
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--text);
+  font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Noto Sans JP",sans-serif;
+  line-height:1.75;font-size:16px}
+header{position:fixed;top:0;left:0;right:0;z-index:10;background:var(--surface);
+  border-bottom:1px solid var(--border);height:56px;display:flex;align-items:center;
+  padding:0 20px;gap:16px}
+header .logo{font-weight:700;font-size:17px;white-space:nowrap}
+header .logo span{color:var(--accent)}
+header nav{display:flex;gap:14px;overflow-x:auto;white-space:nowrap;font-size:14px}
+header nav a{color:var(--muted);text-decoration:none}
+header nav a:hover{color:var(--accent)}
+.layout{max-width:1180px;margin:0 auto;padding:84px 20px 60px;display:grid;
+  grid-template-columns:220px 1fr;gap:36px}
+aside{position:sticky;top:84px;align-self:start;font-size:14px}
+aside h2{font-size:13px;color:var(--muted);margin:0 0 10px;letter-spacing:.08em}
+aside a{display:block;color:var(--muted);text-decoration:none;padding:5px 10px;
+  border-left:3px solid var(--border);border-radius:0 6px 6px 0}
+aside a:hover{color:var(--accent);border-left-color:var(--accent);background:var(--surface)}
+main{min-width:0}
+.hero{background:var(--surface);border:1px solid var(--border);border-radius:16px;
+  padding:32px;box-shadow:var(--shadow);margin-bottom:24px}
+.hero h1{margin:0 0 12px;font-size:30px;line-height:1.35}
+.hero p{margin:0 0 16px;color:var(--muted)}
+.badges{display:flex;flex-wrap:wrap;gap:8px}
+.badge{background:var(--chip);color:var(--accent);border:1px solid var(--border);
+  border-radius:999px;padding:3px 12px;font-size:13px;font-weight:600}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px;margin:20px 0}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:14px;
+  padding:18px;box-shadow:var(--shadow)}
+.card .k{font-size:13px;color:var(--muted);margin-bottom:6px}
+.card .v{font-size:20px;font-weight:700;line-height:1.4}
+.card p{margin:6px 0 0;font-size:14px;color:var(--muted)}
+section{background:var(--surface);border:1px solid var(--border);border-radius:16px;
+  padding:28px 32px;margin-bottom:24px;box-shadow:var(--shadow);scroll-margin-top:76px}
+section h2{margin:0 0 6px;font-size:23px}
+section h2 .no{color:var(--accent);margin-right:8px}
+section h3{margin:26px 0 8px;font-size:18px}
+.lead{color:var(--muted);margin-top:0}
+pre{background:var(--code-bg);color:var(--code-text);border-radius:10px;padding:16px 18px;
+  overflow-x:auto;font-size:13.5px;line-height:1.65}
+code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+p code,li code,td code{background:var(--chip);padding:1px 6px;border-radius:5px;font-size:.92em}
+table{width:100%;border-collapse:collapse;font-size:14.5px;margin:14px 0}
+th,td{border-bottom:1px solid var(--border);padding:9px 10px;text-align:left;vertical-align:top}
+th{color:var(--muted);font-size:13px}
+.flow{display:flex;flex-direction:column;gap:0;margin:18px 0;align-items:stretch}
+.flow .step{background:var(--bg);border:1.5px solid var(--border);border-radius:12px;
+  padding:12px 18px;text-align:center}
+.flow .step b{color:var(--accent2)}
+.flow .step small{display:block;color:var(--muted)}
+.flow .arrow{text-align:center;color:var(--accent);font-size:18px;line-height:1.5}
+.note{border-left:4px solid var(--accent);background:var(--chip);border-radius:0 10px 10px 0;
+  padding:12px 16px;margin:16px 0;font-size:15px}
+img.shot{width:100%;border:1px solid var(--border);border-radius:12px;margin:14px 0}
+details{border:1px solid var(--border);border-radius:10px;padding:12px 16px;margin:10px 0;background:var(--bg)}
+summary{cursor:pointer;font-weight:600}
+ul{padding-left:1.3em}
+footer{color:var(--muted);font-size:14px;text-align:center;padding:10px 20px 40px}
+a{color:var(--accent2)}
+@media (max-width:860px){
+  .layout{grid-template-columns:1fr;padding-top:76px}
+  aside{display:none}
+  section{padding:22px 20px}
+  .hero{padding:24px 20px}
+  .hero h1{font-size:24px}
+}
+</style>
+</head>
+<body>
+<header>
+  <div class="logo">Floci <span>Lambda Lab</span></div>
+  <nav>
+    <a href="#overview">概要</a><a href="#lambda">Lambdaとは</a><a href="#floci">Flociとは</a>
+    <a href="#setup">環境構築</a><a href="#hello">hello関数</a><a href="#pipeline">パイプライン</a>
+    <a href="#hands-on">ハンズオン</a><a href="#pitfalls">つまずき</a><a href="#real-aws">実AWSとの違い</a>
+  </nav>
+</header>
+
+<div class="layout">
+<aside>
+  <h2>目次</h2>
+  <a href="#overview">概要と結論</a>
+  <a href="#lambda">1. Lambdaとは</a>
+  <a href="#floci">2. Flociとは</a>
+  <a href="#setup">3. 環境構築</a>
+  <a href="#hello">4. 最初のhello関数</a>
+  <a href="#pipeline">5. パイプライン実例</a>
+  <a href="#hands-on">6. 段階別ハンズオン</a>
+  <a href="#pitfalls">7. つまずきポイント</a>
+  <a href="#real-aws">8. 実AWSとの違い</a>
+  <a href="#refs">参考文献</a>
+</aside>
+
+<main>
+<div class="hero" id="overview">
+  <h1>Flociで学ぶAWS Lambda<br>ローカル学習ラボ解説</h1>
+  <p>ローカルAWSエミュレータ <b>Floci</b> を使って、課金なし・AWSアカウントなしで Lambda を触るための教材です。
+  最初の hello 関数から、「CSVアップロード → Lambda処理 → DynamoDB蓄積 → ダッシュボード反映」という
+  実務に近いパイプラインまでを、実際に動くコードと一緒に解説します。</p>
+  <div class="badges">
+    <span class="badge">課金なし</span><span class="badge">アカウント不要</span>
+    <span class="badge">Dockerだけで完結</span><span class="badge">Python 3.14</span>
+    <span class="badge">実機確認済み</span>
+  </div>
+  <div class="cards">
+    <div class="card"><div class="k">学べる核心</div><div class="v">イベント駆動</div>
+      <p>「どのサービスが、どんなJSONを渡してくるか」を知ることがLambda実務力の中心です。</p></div>
+    <div class="card"><div class="k">使うサービス</div><div class="v">Lambda / S3 / DynamoDB</div>
+      <p>Function URL・S3イベント通知も含め、全部ローカルでそのまま動きます。</p></div>
+    <div class="card"><div class="k">到達点</div><div class="v">自動集計ダッシュボード</div>
+      <p>CSVを置くだけで処理・蓄積・表示まで走る仕組みを自分で再現できます。</p></div>
+  </div>
+  <p style="margin:0">コード一式: <a href="https://github.com/gghatano/floci-lambda-lab">github.com/gghatano/floci-lambda-lab</a></p>
+</div>
+
+<section id="lambda">
+  <h2><span class="no">1</span>Lambdaとは</h2>
+  <p class="lead">「サーバーを管理せずに、関数単位でコードを実行する」サービスです。</p>
+  <ul>
+    <li>書くのは関数（ハンドラ）だけ。OS・ランタイム更新・スケーリングはAWS側</li>
+    <li>実AWSでは実行時間 × メモリ量で課金。待機中は無料</li>
+    <li>呼び出しは<strong>イベント駆動</strong>。HTTPリクエスト、ファイルアップロード、キュー、スケジュールなど、何かが起きたら関数が走る</li>
+    <li>1回の実行は最大15分。状態は持てない（ステートレス）。永続化はS3 / DynamoDBなど外部に置く</li>
+  </ul>
+  <h3>ハンドラの形（Python）</h3>
+<pre><code>def lambda_handler(event, context):
+    # event: 呼び出し元が渡すJSON（dict）
+    # context: 実行環境の情報（残り時間、リクエストIDなど）
+    return {"statusCode": 200, "body": "hello"}</code></pre>
+  <p><code>event</code> の中身は呼び出し元によって全く違います。ここがLambda学習の核心です。</p>
+  <h3>実行モデルで知っておくこと</h3>
+  <ul>
+    <li><b>コールドスタート</b>: しばらく呼ばれていない関数は実行環境の初期化から始まるので遅い。importや接続確立はハンドラの外に書くと再利用される</li>
+    <li><b>同時実行</b>: リクエストごとに実行環境が増える。自分でスケール設計はしない</li>
+    <li><b>/tmpだけ書き込み可</b>（最大10GB）。それ以外は読み取り専用</li>
+    <li><b>環境変数</b>で設定を渡す。秘密情報はSecrets Manager / SSM Parameter Storeから取るのが定石</li>
+  </ul>
+  <h3>何が作れるか — 代表例</h3>
+  <table>
+    <tr><th>作りたいもの</th><th>構成</th><th>学べること</th></tr>
+    <tr><td>Web API</td><td>API Gateway → Lambda → DynamoDB</td><td>HTTPイベントの形、CRUD</td></tr>
+    <tr><td>ファイル処理</td><td>S3アップロード → Lambda → 変換</td><td>S3イベント通知、boto3</td></tr>
+    <tr><td>定期バッチ</td><td>EventBridge Scheduler → Lambda</td><td>cron的な定期実行</td></tr>
+    <tr><td>キュー処理</td><td>SQS → Lambda</td><td>再試行、DLQ</td></tr>
+    <tr><td>Webhook受信</td><td>Function URL → Lambda</td><td>最小のHTTP公開</td></tr>
+    <tr><td>ワークフロー</td><td>Step Functions + Lambda群</td><td>複数関数の連携</td></tr>
+  </table>
+  <p>実務で多いのは上4つ。まずはAPIとS3トリガーから始めるのがおすすめです。本ラボのパイプラインはその2つを組み合わせた形になっています。</p>
+</section>
+
+<section id="floci">
+  <h2><span class="no">2</span>Flociとは</h2>
+  <p class="lead">LocalStack Communityの後継として登場した、無料・MITライセンスのローカルAWSエミュレータです。</p>
+  <ul>
+    <li>ポート <code>4566</code> でAWS APIを受け付ける。AWS CLI / boto3のエンドポイントを <code>http://localhost:4566</code> に向けるだけ</li>
+    <li>Lambdaは<strong>本物のDockerコンテナ</strong>（AWS公式ランタイムイメージ）で実行される。モックではない</li>
+    <li>S3、DynamoDB、SQS、SNS、API Gateway、EventBridge、IAM、STSなど60以上のサービス</li>
+    <li>アカウント不要、認証トークン不要、課金なし</li>
+  </ul>
+  <div class="note"><b>位置づけ:</b> Flociは「APIの形と連携の流れを学ぶ」には最適で、「本番の性能・権限の検証」には使えません。詳しくは<a href="#real-aws">実AWSとの違い</a>へ。</div>
+</section>
+
+<section id="setup">
+  <h2><span class="no">3</span>環境構築</h2>
+  <p class="lead">前提はDockerだけです（Lambda実行にDockerソケットが必要）。</p>
+<pre><code>git clone https://github.com/gghatano/floci-lambda-lab.git
+cd floci-lambda-lab
+
+# Floci起動
+docker compose up -d
+
+# AWS CLI用venv（uvがあればuv、なければpython3 -m venv）
+uv venv .venv &amp;&amp; uv pip install --python .venv/bin/python awscli boto3
+source .venv/bin/activate
+
+# CLIをFlociに向ける（ダミー認証情報。実AWSには一切触らない）
+export AWS_ENDPOINT_URL=http://localhost:4566
+export AWS_ACCESS_KEY_ID=test
+export AWS_SECRET_ACCESS_KEY=test
+export AWS_DEFAULT_REGION=ap-northeast-1
+
+aws s3 ls   # 動作確認</code></pre>
+  <p><code>docker-compose.yml</code> の中身はこれだけです。データは <code>./data</code> に永続化されるので、再起動しても関数やバケットは残ります。</p>
+<pre><code>services:
+  floci:
+    image: floci/floci:latest
+    ports:
+      - "4566:4566"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ./data:/app/data
+    environment:
+      - FLOCI_STORAGE_MODE=persistent</code></pre>
+</section>
+
+<section id="hello">
+  <h2><span class="no">4</span>最初のhello関数</h2>
+  <p class="lead"><code>hello/hello.py</code> は、名前を受け取って挨拶を返し、<code>bucket</code> が渡されれば結果をS3にも書く最小の関数です。</p>
+<pre><code>def lambda_handler(event, context):
+    name = event.get("name", "world")
+    result = {"message": f"hello, {name}"}
+    # bucketがあればS3へ結果を書く（連携の入口確認）
+    ...
+    return result</code></pre>
+<pre><code># デプロイ（zip化してcreate-function）
+cd hello &amp;&amp; zip -r ../hello.zip hello.py &amp;&amp; cd ..
+aws lambda create-function \
+  --function-name hello \
+  --runtime python3.14 \
+  --handler hello.lambda_handler \
+  --role arn:aws:iam::000000000000:role/dummy \
+  --zip-file fileb://hello.zip
+
+# 呼び出し（payloadはファイル渡しが確実）
+printf '{"name": "hatano"}' &gt; payload.json
+aws lambda invoke --function-name hello \
+  --payload fileb://payload.json out.json
+cat out.json   # {"message": "hello, hatano"}</code></pre>
+  <ul>
+    <li>コードを直したら <code>aws lambda update-function-code --function-name hello --zip-file fileb://hello.zip</code></li>
+    <li>ログは <code>aws logs filter-log-events --log-group-name /aws/lambda/hello</code>（CloudWatch Logsもエミュレートされている）</li>
+  </ul>
+</section>
+
+<section id="pipeline">
+  <h2><span class="no">5</span>パイプライン実例 — ファイルUL → 処理 → DB蓄積 → ダッシュボード</h2>
+  <p class="lead">家計CSVを題材に、アップロードするだけで集計・蓄積・表示まで自動で走る仕組みです。<code>pipeline/</code> に一式入っています。</p>
+  <div class="flow">
+    <div class="step"><b>CSVアップロード</b><small>aws s3 cp expenses-2026-12.csv s3://lab-uploads/uploads/</small></div>
+    <div class="arrow">▼ S3イベント通知（uploads/*.csv）</div>
+    <div class="step"><b>Lambda: process-upload</b><small>CSVをパース・検証し、不正行はスキップしてログへ</small></div>
+    <div class="arrow">▼ batch_writerで書き込み</div>
+    <div class="step"><b>DynamoDB: lab-expenses</b><small>pk=EXPENSE、sk=日付#カテゴリ#ファイルキー#行番号</small></div>
+    <div class="arrow">▼ 全件scanして集計</div>
+    <div class="step"><b>Lambda: dashboard</b><small>自己完結HTMLを返す。?format=json で集計JSON</small></div>
+    <div class="arrow">▼ Function URL</div>
+    <div class="step"><b>ブラウザ</b><small>カテゴリ別グラフ・月別表・アップロード履歴・直近明細</small></div>
+  </div>
+
+  <h3>動かし方</h3>
+<pre><code>./pipeline/setup.sh   # Floci起動〜リソース作成まで。再実行してもよい（冪等）
+
+aws s3 cp pipeline/samples/expenses-2026-11.csv s3://lab-uploads/uploads/
+aws s3 cp pipeline/samples/expenses-2026-12.csv s3://lab-uploads/uploads/
+
+# ダッシュボード確認
+curl "$(cat pipeline/dashboard-url.txt)?format=json"</code></pre>
+  <p>ブラウザで見る場合は <code>pipeline/dashboard-url.txt</code> のURLを開きます（<code>*.localhost</code> はブラウザが127.0.0.1に解決します）。別マシンからはSSHポートフォワード（<code>ssh -L 4566:localhost:4566 &lt;host&gt;</code>）が確実です。</p>
+
+  <h3>実際に反映された様子</h3>
+  <img class="shot" src="assets/dashboard.png" alt="家計ダッシュボードのスクリーンショット。合計69,580円・20件、カテゴリ別バーグラフ、月別表、アップロード履歴、直近明細が表示されている">
+  <div class="cards">
+    <div class="card"><div class="k">空の状態</div><div class="v">0円・0件</div></div>
+    <div class="card"><div class="k">2026-11分をアップロード</div><div class="v">28,280円・10件</div></div>
+    <div class="card"><div class="k">2026-12分もアップロード</div><div class="v">69,580円・20件</div></div>
+    <div class="card"><div class="k">2026-11分を再アップロード</div><div class="v">69,580円のまま</div><p>二重計上なし</p></div>
+  </div>
+
+  <h3>コードの要点</h3>
+  <p><b>S3イベントの読み方</b>（<code>pipeline/process_upload.py</code>）: eventの <code>Records</code> にバケット名とオブジェクトキーが入っています。キーはURLエンコードされているので <code>unquote_plus</code> で戻すのが定石です。</p>
+<pre><code>for record in event.get("Records", []):
+    bucket = record["s3"]["bucket"]["name"]
+    key = urllib.parse.unquote_plus(record["s3"]["object"]["key"])
+    body = s3.get_object(Bucket=bucket, Key=key)["Body"].read()</code></pre>
+  <p><b>冪等性の工夫</b>: DynamoDBの主キー <code>sk</code> に「日付#カテゴリ#ファイルキー#行番号」を使います。同じCSVを再アップロードしても同じキーへの上書きになるため、二重計上しません。イベント駆動では「同じイベントが複数回届く」前提で設計するのが基本で、その最小の実例です。</p>
+  <p><b>ダッシュボード</b>（<code>pipeline/dashboard.py</code>）: Function URL経由のHTTPイベントを受け取り、DynamoDBをscanして集計し、外部CDN依存のない自己完結HTMLを返します。<code>?format=json</code> を付けると集計JSONを返すので、curlでの確認やテストにも使えます。</p>
+  <div class="note">S3イベント通知・DynamoDB・Lambda Function URLは、すべてFlociでそのまま動きました。代替実装は不要でした。</div>
+</section>
+
+<section id="hands-on">
+  <h2><span class="no">6</span>段階別ハンズオン</h2>
+  <p class="lead">上から順に進めると、イベント駆動の感覚からAPI+DBの全体像まで掴めます。</p>
+  <details open><summary>Level 1: 関数単体</summary>
+    <ul>
+      <li>helloを作ってinvokeする（<a href="#hello">第4節</a>）</li>
+      <li>eventの中身をそのまま返す関数で、渡ってくるJSONを観察する</li>
+      <li>環境変数を設定して読み取る</li>
+      <li>わざと例外を投げて、エラー時のレスポンスとログを見る</li>
+    </ul></details>
+  <details open><summary>Level 2: S3連携</summary>
+    <ul>
+      <li>バケットを作り、ファイルを置く（<code>aws s3 mb</code>, <code>aws s3 cp</code>）</li>
+      <li>Lambdaからboto3でS3を読み書きする</li>
+      <li>S3アップロードをトリガーにLambdaを起動し、ファイル名をログに出す</li>
+      <li>テキストを大文字化して別バケットに書く「変換パイプライン」を作る</li>
+    </ul></details>
+  <details open><summary>Level 3: API化</summary>
+    <ul>
+      <li>Function URLを有効化してcurlで叩く</li>
+      <li>API Gateway（HTTP API）→ Lambdaで <code>GET /hello</code> を作る</li>
+      <li>クエリパラメータとパスパラメータをeventから取り出す</li>
+      <li>DynamoDBテーブルを作り、APIからput / getする小さなCRUDを作る</li>
+    </ul>
+    <p><a href="#pipeline">第5節のパイプライン</a>はLevel 2と3を組み合わせた実例です。</p></details>
+  <details><summary>Level 4: 非同期・定期実行</summary>
+    <ul>
+      <li>SQSキューを作り、メッセージ送信 → Lambdaが処理する構成にする</li>
+      <li>失敗するメッセージを混ぜて、再試行とDLQの動きを見る</li>
+      <li>EventBridge Schedulerで1分ごとにLambdaを呼ぶ</li>
+      <li>SNSトピック → Lambdaの通知を受ける</li>
+    </ul></details>
+  <details><summary>Level 5: 設計の話</summary>
+    <ul>
+      <li>タイムアウトとメモリを変えて、実行時間と課金（実AWS換算）の関係を計算する</li>
+      <li>初期化コードをハンドラ内外に置き分けて、コールド/ウォームの差を測る</li>
+      <li>IAMロールとポリシーを書いてみる（Flociでは評価が緩いので、書き方の練習として）</li>
+      <li>同じ構成をTerraform / CDKで書くとどうなるか調べる</li>
+    </ul></details>
+</section>
+
+<section id="pitfalls">
+  <h2><span class="no">7</span>つまずきポイント</h2>
+  <ul>
+    <li><b>payloadの渡し方</b>: pip版AWS CLI v1 + Flociでは <code>--payload '{"name":...}'</code> の直接指定やbase64指定が通らなかった。<code>--payload fileb://payload.json</code> のファイル渡しが確実（実機確認済み）</li>
+    <li><b>boto3が実AWSに行ってしまう</b>: Lambdaコンテナ内からFlociに届くアドレスは <code>localhost</code> ではない場合がある。Flociが注入する環境変数（<code>AWS_ENDPOINT_URL</code> 等）を見てエンドポイントを決める。本ラボのコードはその形にしてある</li>
+    <li><b>zipの中身</b>: ハンドラファイルはzipのルートに置く。フォルダごと圧縮すると <code>hello.lambda_handler</code> が見つからない</li>
+    <li><b>依存ライブラリ</b>: 標準ライブラリ以外はzipに同梱するかLambda Layerにする。boto3はランタイムに最初から入っている</li>
+    <li><b>タイムアウト初期値3秒</b>: 外部APIを呼ぶ処理はすぐ超える。<code>--timeout</code> で伸ばす</li>
+    <li><b>ログが出ない</b>: printはCloudWatch Logs行き。invokeの戻り値には含まれない</li>
+    <li><b>同じイベントが複数回届く</b>: S3イベント等はat-least-once。冪等な書き込み（<a href="#pipeline">第5節</a>）で受ける</li>
+  </ul>
+  <div class="note">困ったら、eventのJSONを丸ごとログに出して観察するのが一番の近道です。</div>
+</section>
+
+<section id="real-aws">
+  <h2><span class="no">8</span>実AWSとの違い・移行時の注意</h2>
+  <table>
+    <tr><th>観点</th><th>Floci（ローカル）</th><th>実AWS</th></tr>
+    <tr><td>IAM権限評価</td><td>簡略化されている</td><td>厳密。ローカルで通っても権限エラーは起きる</td></tr>
+    <tr><td>コールドスタート</td><td>感触は再現されない</td><td>初期化時間・同時実行制限・クォータあり</td></tr>
+    <tr><td>細かい挙動</td><td>エラーメッセージ・整合性モデルが違う場合がある</td><td>本物</td></tr>
+    <tr><td>課金</td><td>なし</td><td>実行時間 × メモリ、リクエスト数など</td></tr>
+    <tr><td>認証情報</td><td>ダミー（test/test）</td><td>実キー。コードやリポジトリに置かない</td></tr>
+  </table>
+  <p>移行するときは、まずIAMロールに必要な権限（S3読み取り、DynamoDB書き込み、ログ出力）を明示し、エンドポイント指定（<code>AWS_ENDPOINT_URL</code>）を外し、タイムアウト・メモリ・同時実行の上限を見直します。余裕があれば、同じ構成を実AWSの無料枠でも一度デプロイして、権限の厳しさの違いを体験するのがおすすめです。</p>
+  <h3>学習の進め方のおすすめ</h3>
+  <ol>
+    <li>Level 1〜2で「イベント駆動」の感覚を掴む（1〜2時間）</li>
+    <li>Level 3でAPI + DynamoDBのCRUDを作ると、Webアプリのバックエンド全体像が見える</li>
+    <li>Level 4のSQSは実務頻出。失敗時の挙動まで見ておくと強い</li>
+    <li>最後に実AWS無料枠で同じものを動かし、違いを確認する</li>
+  </ol>
+</section>
+
+<section id="refs">
+  <h2>参考文献</h2>
+  <ul>
+    <li><a href="https://github.com/gghatano/floci-lambda-lab">本ラボのリポジトリ（コード一式）</a></li>
+    <li><a href="https://docs.aws.amazon.com/lambda/latest/dg/welcome.html">AWS Lambda 開発者ガイド</a></li>
+    <li><a href="https://docs.aws.amazon.com/lambda/latest/dg/lambda-urls.html">Lambda Function URL</a></li>
+    <li><a href="https://docs.aws.amazon.com/AmazonS3/latest/userguide/NotificationHowTo.html">S3イベント通知</a></li>
+    <li><a href="https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/Introduction.html">DynamoDB 開発者ガイド</a></li>
+  </ul>
+  <p style="color:var(--muted);font-size:14px">サンプルCSVは架空の家計データです。認証情報はすべてダミーで、実AWSには一切接続しません。</p>
+</section>
+</main>
+</div>
+<footer>Floci Lambda Lab — ローカルで学ぶAWS Lambda</footer>
+</body>
+</html>

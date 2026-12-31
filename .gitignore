@@ -1,0 +1,7 @@
+.venv/
+data/
+__pycache__/
+*.zip
+payload.json
+out.json
+pipeline/dashboard-url.txt

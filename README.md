@@ -1,0 +1,93 @@
+# floci-lambda-lab — Flociで学ぶAWS Lambda
+
+ローカルAWSエミュレータ [Floci](https://floci.io/) で、課金なし・AWSアカウントなしで
+Lambda / S3 / DynamoDB を触る学習環境。
+
+📖 **解説サイト**: https://gghatano.github.io/floci-lambda-lab/
+（Lambdaとは、Flociとは、環境構築、パイプライン解説、段階別ハンズオン Level 1〜5、つまずきポイント）
+
+## 何ができるか
+
+1. **hello関数** — 最初のLambda。invokeして挨拶を返し、S3への書き込みも確認できる
+2. **家計パイプライン** — CSVをS3にアップロードすると自動で処理・蓄積・集計され、
+   ダッシュボード（Function URL）に反映される
+
+```
+CSVアップロード
+  → S3: lab-uploads（uploads/*.csv のイベント通知）
+  → Lambda: process-upload（CSVパース・検証、不正行はスキップ）
+  → DynamoDB: lab-expenses（冪等な主キーで蓄積）
+  → Lambda: dashboard（集計して自己完結HTMLを返す）
+  → ブラウザ（Function URL）
+```
+
+## 前提
+
+- Docker（Lambda実行にDockerソケットが必要）
+- Python 3 + AWS CLI（venvに入れる。`uv` があれば簡単）
+- `zip` コマンド
+
+## 使い方
+
+```bash
+git clone https://github.com/gghatano/floci-lambda-lab.git
+cd floci-lambda-lab
+
+# AWS CLI用venv
+uv venv .venv && uv pip install --python .venv/bin/python awscli boto3
+# uvがない場合: python3 -m venv .venv && .venv/bin/pip install awscli boto3
+
+# パイプライン一式をセットアップ（Floci起動〜リソース作成。再実行可・冪等）
+./pipeline/setup.sh
+
+source .venv/bin/activate
+export AWS_ENDPOINT_URL=http://localhost:4566
+export AWS_ACCESS_KEY_ID=test
+export AWS_SECRET_ACCESS_KEY=test
+export AWS_DEFAULT_REGION=ap-northeast-1
+
+# CSVアップロード（これだけで処理・蓄積・反映まで走る）
+aws s3 cp pipeline/samples/expenses-2026-11.csv s3://lab-uploads/uploads/
+aws s3 cp pipeline/samples/expenses-2026-12.csv s3://lab-uploads/uploads/
+
+# ダッシュボード確認
+curl "$(cat pipeline/dashboard-url.txt)?format=json"
+# ブラウザでは pipeline/dashboard-url.txt のURLを開く
+```
+
+hello関数だけ試す場合は [解説サイトの第4節](https://gghatano.github.io/floci-lambda-lab/#hello) を参照。
+
+停止は `docker compose down`。データは `./data` に残り、次回 `./pipeline/setup.sh` で再開できる。
+
+## 構成
+
+| パス | 内容 |
+|---|---|
+| `docker-compose.yml` | Floci（`floci/floci:latest`、port 4566、Docker socket、データ永続化） |
+| `hello/hello.py` | サンプルLambda（挨拶 + S3書き込み） |
+| `pipeline/setup.sh` | セットアップ（冪等） |
+| `pipeline/process_upload.py` | 処理Lambda（CSV→DynamoDB） |
+| `pipeline/dashboard.py` | ダッシュボードLambda（集計HTML / JSON） |
+| `pipeline/samples/` | サンプルCSV 3個（架空の家計データ） |
+| `docs/` | GitHub Pages用解説サイト |
+
+## 動作確認記録（2026-12-31）
+
+- 空の状態: 合計0円・0件
+- `expenses-2026-11.csv` アップロード → 合計28,280円・10件
+- `expenses-2026-12.csv` アップロード → 合計69,580円・20件
+- 同じ11月分を再アップロード → 合計69,580円のまま（二重計上なし。主キーに
+  ファイルキーと行番号を含む冪等設計）
+- hello関数のinvoke・S3書き込み、再起動後のデータ保持も確認済み
+
+## 注意
+
+- 認証情報はダミー（test/test）。実AWSのキーをここに置かない。実AWSには一切接続しない。
+- IAM権限評価は簡略化されている。ローカルで通っても実AWSで権限エラーは起きる。
+- コールドスタートの感触・同時実行制限・クォータは再現されない。
+  Flociは「APIの形と連携の流れを学ぶ」用途向け。
+- pip版AWS CLI v1 + Flociでは invoke の payload はファイル渡し
+  （`--payload fileb://payload.json`）が確実。
+- Lambdaコンテナ内からFlociへの接続は、Flociが注入する環境変数
+  （`AWS_ENDPOINT_URL` 等）を見てエンドポイントを決める実装になっている。
+- サンプルCSVは架空のデータ。実データを置かないこと（ダッシュボードは認証なし）。
