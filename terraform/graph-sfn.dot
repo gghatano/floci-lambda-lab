@@ -1,0 +1,25 @@
+digraph G {
+  rankdir = "LR";
+  graph [fontname="sans-serif", label="Terraform 依存関係図・Step Functions版（矢印: 依存する側 → 依存される側）", labelloc="t", fontsize=14];
+  node [shape=box, style="rounded,filled", fontname="sans-serif", fontsize=11];
+  edge [color="#6b7280", arrowsize=0.8];
+  "aws_dynamodb_table.sfn_expenses" [label="DynamoDB\nlab-tf-sfn-expenses\naws_dynamodb_table.sfn_expenses", fillcolor="#fecaca"];
+  "aws_iam_role.sfn" [label="IAMロール\nStep Functions用\naws_iam_role.sfn", fillcolor="#e5e7eb"];
+  "aws_iam_role.sfn_lambda" [label="IAMロール\nLambda用\naws_iam_role.sfn_lambda", fillcolor="#e5e7eb"];
+  "aws_iam_role_policy.sfn" [label="IAMポリシー\nLambda呼出可（5関数）\naws_iam_role_policy.sfn", fillcolor="#e5e7eb"];
+  "aws_iam_role_policy.sfn_lambda" [label="IAMポリシー\nS3読取/DDB読書\naws_iam_role_policy.sfn_lambda", fillcolor="#e5e7eb"];
+  "aws_lambda_function.sfn_worker" [label="Lambda 5関数（for_each）\nlab-tf-sfn-*\nvalidate/import/aggregate\nnotify/record-failure\naws_lambda_function.sfn_worker", fillcolor="#bfdbfe"];
+  "aws_s3_bucket.sfn_uploads" [label="S3\nlab-tf-sfn-uploads\nCSV置き場\naws_s3_bucket.sfn_uploads", fillcolor="#fde68a"];
+  "aws_sfn_state_machine.expense_pipeline" [label="状態機械\nlab-tf-sfn-expense-pipeline\n遷移の定義（ASL）\naws_sfn_state_machine.expense_pipeline", fillcolor="#ddd6fe", penwidth=2.5, color="#7c3aed"];
+  "data.archive_file.sfn_workers" [label="zip化\nworkers.py\ndata.archive_file.sfn_workers", fillcolor="#f3f4f6"];
+  "aws_iam_role_policy.sfn" -> "aws_iam_role.sfn";
+  "aws_iam_role_policy.sfn" -> "aws_lambda_function.sfn_worker";
+  "aws_iam_role_policy.sfn_lambda" -> "aws_dynamodb_table.sfn_expenses";
+  "aws_iam_role_policy.sfn_lambda" -> "aws_iam_role.sfn_lambda";
+  "aws_iam_role_policy.sfn_lambda" -> "aws_s3_bucket.sfn_uploads";
+  "aws_lambda_function.sfn_worker" -> "data.archive_file.sfn_workers";
+  "aws_lambda_function.sfn_worker" -> "aws_dynamodb_table.sfn_expenses";
+  "aws_lambda_function.sfn_worker" -> "aws_iam_role.sfn_lambda";
+  "aws_sfn_state_machine.expense_pipeline" -> "aws_iam_role.sfn";
+  "aws_sfn_state_machine.expense_pipeline" -> "aws_lambda_function.sfn_worker";
+}

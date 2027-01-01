@@ -1,0 +1,32 @@
+digraph G {
+  rankdir = "LR";
+  graph [fontname="sans-serif", label="Terraform 依存関係図・イベント駆動版（矢印: 依存する側 → 依存される側）", labelloc="t", fontsize=14];
+  node [shape=box, style="rounded,filled", fontname="sans-serif", fontsize=11];
+  edge [color="#6b7280", arrowsize=0.8];
+  "aws_dynamodb_table.expenses" [label="DynamoDB\nlab-tf-expenses\naws_dynamodb_table.expenses", fillcolor="#fecaca"];
+  "aws_iam_role.lambda" [label="IAMロール\nLambda用\naws_iam_role.lambda", fillcolor="#e5e7eb"];
+  "aws_iam_role_policy.lambda" [label="IAMポリシー\nS3読取/DDB書込・参照\naws_iam_role_policy.lambda", fillcolor="#e5e7eb"];
+  "aws_lambda_function.dashboard" [label="Lambda\nlab-tf-dashboard\n集計表示\naws_lambda_function.dashboard", fillcolor="#bfdbfe"];
+  "aws_lambda_function.process_upload" [label="Lambda\nlab-tf-process-upload\nCSV処理\naws_lambda_function.process_upload", fillcolor="#bfdbfe"];
+  "aws_lambda_function_url.dashboard" [label="Function URL\n公開入口\naws_lambda_function_url.dashboard", fillcolor="#bbf7d0"];
+  "aws_lambda_permission.function_url_public" [label="権限\nFunction URL公開\naws_lambda_permission.function_url_public", fillcolor="#e0e7ff"];
+  "aws_lambda_permission.s3_invoke" [label="権限\nS3→Lambda呼出可\naws_lambda_permission.s3_invoke", fillcolor="#e0e7ff"];
+  "aws_s3_bucket.uploads" [label="S3\nlab-tf-uploads\nCSV置き場\naws_s3_bucket.uploads", fillcolor="#fde68a"];
+  "aws_s3_bucket_notification.uploads" [label="S3イベント通知\nuploads/*.csv\naws_s3_bucket_notification.uploads", fillcolor="#fcd34d"];
+  "data.archive_file.dashboard" [label="zip化\ndashboard.py\ndata.archive_file.dashboard", fillcolor="#f3f4f6"];
+  "data.archive_file.process_upload" [label="zip化\nprocess_upload.py\ndata.archive_file.process_upload", fillcolor="#f3f4f6"];
+  "aws_iam_role_policy.lambda" -> "aws_dynamodb_table.expenses";
+  "aws_iam_role_policy.lambda" -> "aws_iam_role.lambda";
+  "aws_iam_role_policy.lambda" -> "aws_s3_bucket.uploads";
+  "aws_lambda_function.dashboard" -> "data.archive_file.dashboard";
+  "aws_lambda_function.dashboard" -> "aws_dynamodb_table.expenses";
+  "aws_lambda_function.dashboard" -> "aws_iam_role.lambda";
+  "aws_lambda_function.process_upload" -> "data.archive_file.process_upload";
+  "aws_lambda_function.process_upload" -> "aws_dynamodb_table.expenses";
+  "aws_lambda_function.process_upload" -> "aws_iam_role.lambda";
+  "aws_lambda_function_url.dashboard" -> "aws_lambda_function.dashboard";
+  "aws_lambda_permission.function_url_public" -> "aws_lambda_function.dashboard";
+  "aws_lambda_permission.s3_invoke" -> "aws_lambda_function.process_upload";
+  "aws_lambda_permission.s3_invoke" -> "aws_s3_bucket.uploads";
+  "aws_s3_bucket_notification.uploads" -> "aws_lambda_permission.s3_invoke";
+}

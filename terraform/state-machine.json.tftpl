@@ -1,0 +1,146 @@
+{
+  "Comment": "家計CSVパイプラインのStep Functions版・Terraform定義（apps/step-functions-pipeline/setup.py と同じ遷移。Lambda ARNは templatefile() で差し込む）",
+  "StartAt": "ProcessFiles",
+  "States": {
+    "ProcessFiles": {
+      "Type": "Map",
+      "ItemProcessor": {
+        "StartAt": "ValidateCsv",
+        "States": {
+          "ValidateCsv": {
+            "Type": "Task",
+            "Catch": [
+              {
+                "ErrorEquals": [
+                  "CsvValidationError"
+                ],
+                "Next": "RecordFileFailure",
+                "ResultPath": "$.error"
+              }
+            ],
+            "Next": "ImportCsv",
+            "OutputPath": "$.Payload",
+            "Parameters": {
+              "FunctionName": "${validate_arn}",
+              "Payload.$": "$"
+            },
+            "Resource": "arn:aws:states:::lambda:invoke"
+          },
+          "ImportCsv": {
+            "Type": "Task",
+            "Catch": [
+              {
+                "ErrorEquals": [
+                  "States.ALL"
+                ],
+                "Next": "RecordFileFailure",
+                "ResultPath": "$.error"
+              }
+            ],
+            "End": true,
+            "OutputPath": "$.Payload",
+            "Parameters": {
+              "FunctionName": "${import_arn}",
+              "Payload.$": "$"
+            },
+            "Resource": "arn:aws:states:::lambda:invoke",
+            "Retry": [
+              {
+                "BackoffRate": 2.0,
+                "ErrorEquals": [
+                  "TransientImportError"
+                ],
+                "IntervalSeconds": 1,
+                "MaxAttempts": 3
+              }
+            ]
+          },
+          "RecordFileFailure": {
+            "Type": "Task",
+            "End": true,
+            "OutputPath": "$.Payload",
+            "Parameters": {
+              "FunctionName": "${record_failure_arn}",
+              "Payload.$": "$"
+            },
+            "Resource": "arn:aws:states:::lambda:invoke"
+          }
+        }
+      },
+      "ItemSelector": {
+        "file.$": "$$.Map.Item.Value",
+        "run_id.$": "$.run_id"
+      },
+      "ItemsPath": "$.files",
+      "Next": "Aggregate",
+      "ResultPath": "$.results"
+    },
+    "Aggregate": {
+      "Type": "Task",
+      "Next": "CheckAnySuccess",
+      "OutputPath": "$.Payload",
+      "Parameters": {
+        "FunctionName": "${aggregate_arn}",
+        "Payload.$": "$"
+      },
+      "Resource": "arn:aws:states:::lambda:invoke"
+    },
+    "CheckAnySuccess": {
+      "Type": "Choice",
+      "Choices": [
+        {
+          "Next": "RecordRunFailure",
+          "NumericEquals": 0,
+          "Variable": "$.success_count"
+        }
+      ],
+      "Default": "CheckThreshold"
+    },
+    "RecordRunFailure": {
+      "Type": "Task",
+      "Next": "PipelineFailed",
+      "OutputPath": "$.Payload",
+      "Parameters": {
+        "FunctionName": "${record_failure_arn}",
+        "Payload.$": "$"
+      },
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "ResultPath": "$.failure_record"
+    },
+    "PipelineFailed": {
+      "Type": "Fail",
+      "Cause": "取り込めたファイルが1件もありませんでした",
+      "Error": "AllFilesFailed"
+    },
+    "CheckThreshold": {
+      "Type": "Choice",
+      "Choices": [
+        {
+          "Next": "Notify",
+          "NumericGreaterThanPath": "$.threshold",
+          "Variable": "$.total"
+        }
+      ],
+      "Default": "SkipNotify"
+    },
+    "Notify": {
+      "Type": "Task",
+      "End": true,
+      "OutputPath": "$.Payload",
+      "Parameters": {
+        "FunctionName": "${notify_arn}",
+        "Payload.$": "$"
+      },
+      "Resource": "arn:aws:states:::lambda:invoke"
+    },
+    "SkipNotify": {
+      "Type": "Pass",
+      "End": true,
+      "Result": {
+        "notified": false,
+        "reason": "閾値以下"
+      },
+      "ResultPath": "$.notification"
+    }
+  }
+}

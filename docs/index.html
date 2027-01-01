@@ -289,7 +289,7 @@ curl "$(cat pipeline/dashboard-url.txt)?format=json"</code></pre>
 
 
 <section id="apps">
-  <h2><span class="no">6</span>サンプルアプリ集 — 典型パターン7種</h2>
+  <h2><span class="no">6</span>サンプルアプリ集 — 典型パターン8種</h2>
   <p class="lead">パイプライン（第5節）とは別の典型パターンを、独立したサンプルアプリとして
   <code>apps/</code> 以下に用意しました。各アプリは <code>setup.sh</code>（再実行可・冪等）と
   <code>demo.py</code>（動作確認）を持ち、2026-12-31にFloci上で全て実機確認済みです。</p>
@@ -309,6 +309,8 @@ curl "$(cat pipeline/dashboard-url.txt)?format=json"</code></pre>
       <td>StartExecution</td><td>非同期（履歴で追跡）</td><td>順序・分岐・失敗処理のある業務フロー</td></tr>
     <tr><td><a href="#app-terraform">terraform</a></td><td>IaCで接続定義を集約</td>
       <td>terraform apply</td><td>宣言的（差分適用）</td><td>イベント定義の管理・レビュー・可視化</td></tr>
+    <tr><td><a href="#app-terraform-sfn">terraform + Step Functions</a></td><td>状態機械もIaCで定義</td>
+      <td>terraform apply</td><td>宣言的（ASLは文字列）</td><td>ワークフロー定義の管理・graph対比</td></tr>
   </table>
 
   <h3 id="app-bookmark">6.1 bookmark-api — API + DB CRUD（漫画ブックマーク管理）</h3>
@@ -482,7 +484,7 @@ python apps/step-functions-pipeline/demo.py
   <pre><code>cd terraform
 terraform init
 terraform plan    # 作る/変える/消すの差分を先に見る
-terraform apply   # Floci (localhost:4566) に10リソース作成
+terraform apply   # Floci (localhost:4566) に作成（イベント駆動版10 + Step Functions版12リソース）
 aws --endpoint-url http://localhost:4566 s3 cp \
   ../pipeline/samples/expenses-2026-11.csv s3://lab-tf-uploads/uploads/
 curl "$(terraform output -raw dashboard_url)?format=json"
@@ -508,6 +510,67 @@ curl "$(terraform output -raw dashboard_url)?format=json"
   <code>force_destroy</code> は学習用設定です。なおAWS provider 5系は
   <code>python3.14</code> ランタイムを知らずplanが弾かれたため、6系を指定しています（実測）。</p>
   <div class="note">TerraformもFlociに対してそのままapplyできました。代替実装は不要でした。</div>
+
+  <h3 id="app-terraform-sfn">6.8 terraform + Step Functions — 状態機械もTerraformで書く</h3>
+  <p><b>何のパターンか</b>: 6.6の状態機械版パイプラインも、setup.pyではなく
+  Terraformで定義したものです（<code>terraform/step-functions.tf</code>、
+  リソース名は <code>lab-tf-sfn-*</code>）。Lambda 5関数・S3・DynamoDB・
+  IAMロール2種（Lambda用とStep Functions用）・状態機械の12リソースで、
+  Lambdaのコードは <code>workers.py</code> をそのまま再利用します。
+  providerの <code>endpoints</code> には <code>sfn</code> を追加しました。</p>
+  <pre><code>cd terraform
+terraform plan    # Step Functions版12リソースの追加、既存は変更なし
+terraform apply   # Floci (localhost:4566) に状態機械まで作成
+python3 demo_sfn.py
+# == 正常系: 2ファイル並列取り込み → 閾値超えで通知 ==
+# status: SUCCEEDED / 合計40600円、Notifyへ遷移
+# == Retry + Catch: 一時失敗は再試行、壊れたCSVは記録して継続 ==
+# status: SUCCEEDED / 成功1件・失敗1件・合計18400円
+# == 全滅: 成功0件 → 記録してFail ==
+# status: FAILED / error: AllFilesFailed
+terraform plan    # No changes（再plan差分ゼロ）</code></pre>
+  <p><b>ASLは templatefile() で分ける</b>: 状態機械の定義（ASL）は
+  <code>.tf</code> の中に文字列で埋め込まず、
+  <code>state-machine.json.tftpl</code> という別ファイルに置いて
+  <code>templatefile()</code> でLambdaのARNを差し込みます。理由は2つ。
+  ①ASLがJSONファイルとして独立し、遷移の全体を単体で読めて差分も見やすい。
+  ②ARNの参照がTerraformの依存関係として扱われ、「状態機械 → Lambda」の辺が
+  graphに現れて作成順序も保証される（ARNを直書きすると依存が見えなくなる）。</p>
+  <p><b>ただし検証は弱い</b>: Terraformから見ると <code>definition</code> は
+  ただの文字列で、ASLの中身はplanでは検証されません。状態名の綴り、
+  <code>Next</code> の遷移先の存在、JSONPathの正しさは、間違っていても
+  planを通り、apply時（AWS/Floci側のASL検証）か実行時に初めて分かります。
+  「定義の置き場所を集約できる」ことと「中身まで型検査される」ことは別です。</p>
+  <p><b>graphの対比</b>: <code>make_graph.py</code> は全体図に加えて
+  イベント駆動版とStep Functions版を抽出した図も出します（<a href="assets/terraform-graph-all.png">全体図はこちら</a>）。辺はどちらも
+  「依存する側 → 依存される側」で、データの流れではなく作成順序と参照関係の図です。</p>
+  <div style="display:flex;flex-wrap:wrap;gap:12px">
+    <figure style="flex:1 1 320px;margin:0">
+      <img src="assets/terraform-graph.png" alt="Terraform依存関係図・イベント駆動版" style="max-width:100%;height:auto">
+      <figcaption>イベント駆動版（12ノード・14辺）</figcaption>
+    </figure>
+    <figure style="flex:1 1 320px;margin:0">
+      <img src="assets/terraform-graph-sfn.png" alt="Terraform依存関係図・Step Functions版" style="max-width:100%;height:auto">
+      <figcaption>Step Functions版（9ノード・10辺）</figcaption>
+    </figure>
+  </div>
+  <p>読み取れる違いは、まず<b>左端（誰からも依存されない起点）</b>です。
+  イベント駆動版はS3イベント通知・呼出権限・Function URLといった接続の部品が
+  左端に複数並びます。Step Functions版は状態機械が左端の主役で、
+  「遷移の定義を持つ部品が1つ」という構造がそのまま出ます。
+  状態機械は図の中心ではなく起点に来ます——依存される側ではなく、
+  LambdaとIAMロールに依存する側だからです。次に<b>権限の向き</b>:
+  イベント駆動版は「呼ばれる側」のLambdaに呼出権限
+  （<code>aws_lambda_permission</code>）を付けるのに対し、Step Functions版は
+  「呼ぶ側」のロールに <code>lambda:InvokeFunction</code> ポリシーを付け、
+  図ではポリシー → Lambdaの辺になります。さらに、状態機械の辺は
+  Lambda（templatefile経由）とIAMロールへの2本だけで呼出ポリシーへの辺がなく、
+  <b>ポリシーが付く前に状態機械ができてもTerraformは気にしない</b>ことも分かります
+  （順序を保証したければ <code>depends_on</code>）。なおLambda 5関数は
+  <code>for_each</code> のため1ノードに集約されて描かれます。</p>
+  <div class="note">Step Functionsの状態機械もFlociに対してTerraformでそのまま
+  applyでき、Map・Retry・Catch・Choice・Failまで実行確認できました。
+  代替実装は不要でした。ASLの検証がplanで効かない点だけ、実AWSでも同じです。</div>
 </section>
 
 

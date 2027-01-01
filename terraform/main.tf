@@ -47,6 +47,7 @@ provider "aws" {
     dynamodb = var.floci_endpoint
     iam      = var.floci_endpoint
     sts      = var.floci_endpoint
+    sfn      = var.floci_endpoint
   }
 }
 
