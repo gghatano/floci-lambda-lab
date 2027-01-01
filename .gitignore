@@ -10,3 +10,7 @@ apps/*/queue-url.txt
 apps/*/topic-arn.txt
 apps/*/state-machine-arn.txt
 apps/*/state-machine.json
+terraform/.terraform/
+terraform/terraform.tfstate*
+terraform/tfplan
+terraform/build/

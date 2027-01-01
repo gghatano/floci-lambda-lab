@@ -289,7 +289,7 @@ curl "$(cat pipeline/dashboard-url.txt)?format=json"</code></pre>
 
 
 <section id="apps">
-  <h2><span class="no">6</span>サンプルアプリ集 — 典型パターン6種</h2>
+  <h2><span class="no">6</span>サンプルアプリ集 — 典型パターン7種</h2>
   <p class="lead">パイプライン（第5節）とは別の典型パターンを、独立したサンプルアプリとして
   <code>apps/</code> 以下に用意しました。各アプリは <code>setup.sh</code>（再実行可・冪等）と
   <code>demo.py</code>（動作確認）を持ち、2026-12-31にFloci上で全て実機確認済みです。</p>
@@ -307,6 +307,8 @@ curl "$(cat pipeline/dashboard-url.txt)?format=json"</code></pre>
       <td>非同期invoke</td><td>非同期</td><td>スポットな大量計算、試行並列化</td></tr>
     <tr><td><a href="#app-step-functions">step-functions-pipeline</a></td><td>ワークフロー制御</td>
       <td>StartExecution</td><td>非同期（履歴で追跡）</td><td>順序・分岐・失敗処理のある業務フロー</td></tr>
+    <tr><td><a href="#app-terraform">terraform</a></td><td>IaCで接続定義を集約</td>
+      <td>terraform apply</td><td>宣言的（差分適用）</td><td>イベント定義の管理・レビュー・可視化</td></tr>
   </table>
 
   <h3 id="app-bookmark">6.1 bookmark-api — API + DB CRUD（漫画ブックマーク管理）</h3>
@@ -471,6 +473,41 @@ python apps/step-functions-pipeline/demo.py
   再実行を任せられます。人手承認待ちは <code>.waitForTaskToken</code> で表現できます。</p>
   <div class="note">Step FunctionsもFlociでそのまま動きました。代替実装は不要でした。
   ただしWaitの30秒上限だけは実AWSと違うので注意してください。</div>
+  <h3 id="app-terraform">6.7 terraform — 接続定義をIaCで集約し、graphで可視化する</h3>
+  <p><b>何のパターンか</b>: 第5節のパイプラインと同じ題材を、<code>setup.sh</code> の
+  CLI並べではなくTerraformで定義したものです（<code>terraform/main.tf</code>、
+  リソース名は <code>lab-tf-*</code>）。イベント駆動の面倒さは、S3イベント通知・
+  Lambda呼出権限・Function URLといった<b>接続の定義が各サービスに散らばる</b>ことでした。
+  IaCにすると、その定義が1ファイルに集まります。</p>
+  <pre><code>cd terraform
+terraform init
+terraform plan    # 作る/変える/消すの差分を先に見る
+terraform apply   # Floci (localhost:4566) に10リソース作成
+aws --endpoint-url http://localhost:4566 s3 cp \
+  ../pipeline/samples/expenses-2026-11.csv s3://lab-tf-uploads/uploads/
+curl "$(terraform output -raw dashboard_url)?format=json"
+# {"total": 28280, "count": 10, ...}  既存パイプライン（20件）も無事</code></pre>
+  <p><b>terraform graphで依存関係図</b>: <code>terraform graph</code> は
+  リソース間の依存関係をDOT形式で出します。色分けと役割ラベルを付けた図がこちらです
+  （<code>terraform/make_graph.py</code> で生成）。</p>
+  <img src="assets/terraform-graph.png" alt="Terraform依存関係図" style="max-width:100%;height:auto">
+  <p>辺は「依存する側 → 依存される側」で、<b>データの流れではなく作成順序と参照関係の図</b>です。
+  S3バケットが右端なのは、通知・権限・ポリシーの全部から参照される土台だからです。
+  読み取れるのは、①接続の定義（S3イベント通知・呼出権限・Function URL）が独立した部品として
+  見え、「通知 → 権限 → Lambda」の作成順序の鎖が読めること、②推移的に冗長な辺は
+  落とされていること（通知→バケットの辺は権限経由に集約）、③IAMポリシーが
+  バケット・テーブル・ロールに横断的に依存し、変更の影響範囲が見積もれることです。</p>
+  <p><b>setup.sh版との対比</b>: 手続き的（作る手順、冪等化を自分で書く）vs
+  宣言的（あるべき状態、stateとの差分だけ適用）。変更レビューはスクリプトのdiffではなく
+  <code>terraform plan</code> の差分ででき、後片付けは <code>terraform destroy</code> 一発です。
+  代わりにstateファイルの管理が要ります。定義の置き場所は集約できても、
+  実行時の流れ（今どこで止まっているか）はTerraformでは見えず、そこはログや
+  Step Functionsの実行履歴の担当です。</p>
+  <p><b>実AWSでの注意</b>: providerの <code>endpoints</code> とダミー認証情報はFloci用で、
+  実AWSでは外します。stateはリモート（S3 + ロック）に置くのが定石で、
+  <code>force_destroy</code> は学習用設定です。なおAWS provider 5系は
+  <code>python3.14</code> ランタイムを知らずplanが弾かれたため、6系を指定しています（実測）。</p>
+  <div class="note">TerraformもFlociに対してそのままapplyできました。代替実装は不要でした。</div>
 </section>
 
 

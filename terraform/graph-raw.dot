@@ -1,0 +1,30 @@
+digraph G {
+  rankdir = "RL";
+  node [shape = rect, fontname = "sans-serif"];
+  "data.archive_file.dashboard" [label="data.archive_file.dashboard"];
+  "data.archive_file.process_upload" [label="data.archive_file.process_upload"];
+  "aws_dynamodb_table.expenses" [label="aws_dynamodb_table.expenses"];
+  "aws_iam_role.lambda" [label="aws_iam_role.lambda"];
+  "aws_iam_role_policy.lambda" [label="aws_iam_role_policy.lambda"];
+  "aws_lambda_function.dashboard" [label="aws_lambda_function.dashboard"];
+  "aws_lambda_function.process_upload" [label="aws_lambda_function.process_upload"];
+  "aws_lambda_function_url.dashboard" [label="aws_lambda_function_url.dashboard"];
+  "aws_lambda_permission.function_url_public" [label="aws_lambda_permission.function_url_public"];
+  "aws_lambda_permission.s3_invoke" [label="aws_lambda_permission.s3_invoke"];
+  "aws_s3_bucket.uploads" [label="aws_s3_bucket.uploads"];
+  "aws_s3_bucket_notification.uploads" [label="aws_s3_bucket_notification.uploads"];
+  "aws_iam_role_policy.lambda" -> "aws_dynamodb_table.expenses";
+  "aws_iam_role_policy.lambda" -> "aws_iam_role.lambda";
+  "aws_iam_role_policy.lambda" -> "aws_s3_bucket.uploads";
+  "aws_lambda_function.dashboard" -> "data.archive_file.dashboard";
+  "aws_lambda_function.dashboard" -> "aws_dynamodb_table.expenses";
+  "aws_lambda_function.dashboard" -> "aws_iam_role.lambda";
+  "aws_lambda_function.process_upload" -> "data.archive_file.process_upload";
+  "aws_lambda_function.process_upload" -> "aws_dynamodb_table.expenses";
+  "aws_lambda_function.process_upload" -> "aws_iam_role.lambda";
+  "aws_lambda_function_url.dashboard" -> "aws_lambda_function.dashboard";
+  "aws_lambda_permission.function_url_public" -> "aws_lambda_function.dashboard";
+  "aws_lambda_permission.s3_invoke" -> "aws_lambda_function.process_upload";
+  "aws_lambda_permission.s3_invoke" -> "aws_s3_bucket.uploads";
+  "aws_s3_bucket_notification.uploads" -> "aws_lambda_permission.s3_invoke";
+}

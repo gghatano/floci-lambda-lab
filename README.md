@@ -11,7 +11,7 @@ Lambda / S3 / DynamoDB を触る学習環境。
 1. **hello関数** — 最初のLambda。invokeして挨拶を返し、S3への書き込みも確認できる
 2. **家計パイプライン** — CSVをS3にアップロードすると自動で処理・蓄積・集計され、
    ダッシュボード（Function URL）に反映される
-3. **サンプルアプリ集** — 典型パターン6種（下表）。各アプリにsetup/demo/README付き
+3. **サンプルアプリ集** — 典型パターン7種（下表）。各アプリにsetup/demo/README付き
 
 ```
 CSVアップロード
@@ -35,6 +35,7 @@ CSVアップロード
 | [apps/notify](apps/notify/) | 通知・連携 pub/sub（SNS） | 漫画新刊通知 | [6.4](https://gghatano.github.io/floci-lambda-lab/#app-notify) |
 | [apps/parallel-montecarlo](apps/parallel-montecarlo/) | 大量タスク並列処理（非同期invoke） | モンテカルロ試行の並列化 | [6.5](https://gghatano.github.io/floci-lambda-lab/#app-parallel) |
 | [apps/step-functions-pipeline](apps/step-functions-pipeline/) | ワークフロー制御（Step Functions） | 家計CSVパイプラインの状態機械版 | [6.6](https://gghatano.github.io/floci-lambda-lab/#app-step-functions) |
+| [terraform/](terraform/) | IaCで接続定義を集約（Terraform） | 家計CSVパイプラインのTerraform版 + graph依存関係図 | [6.7](https://gghatano.github.io/floci-lambda-lab/#app-terraform) |
 
 各アプリは `./apps/<name>/setup.sh` でセットアップし、`python apps/<name>/demo.py` で動作確認できる。
 
@@ -121,5 +122,6 @@ hello関数だけ試す場合は [解説サイトの第4節](https://gghatano.gi
   （約15.9倍）。推定値0.5342は厳密値0.5340と一致。なおSQS経由ではFlociの
   ポーラーが直列処理したため、並列化は非同期invokeで実装
 - step-functions-pipeline（2027-01-01）: Map並列取り込み→集計→Choice分岐
+- terraform（2027-01-01）: Flociへapply（10リソース）→CSVアップロード→DynamoDB 10件・合計28,280円をダッシュボードJSONで確認。terraform graphをGraphvizで図化（12ノード・14辺）
   （閾値超えで通知／以下でスキップ）、一時失敗のRetry、壊れたCSVのCatch→記録、
   成功0件でFail、の4シナリオを確認。Wait状態はFlociで最大30秒に切り詰められる
