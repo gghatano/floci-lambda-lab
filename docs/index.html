@@ -125,8 +125,8 @@ a{color:var(--accent2)}
   <div class="cards">
     <div class="card"><div class="k">学べる核心</div><div class="v">イベント駆動</div>
       <p>「どのサービスが、どんなJSONを渡してくるか」を知ることがLambda実務力の中心です。</p></div>
-    <div class="card"><div class="k">使うサービス</div><div class="v">Lambda / S3 / DynamoDB / SQS / SNS / EventBridge</div>
-      <p>Function URL・S3イベント・SQS・SNS・スケジュール実行まで、全部ローカルでそのまま動きます。</p></div>
+    <div class="card"><div class="k">使うサービス</div><div class="v">Lambda / S3 / DynamoDB / SQS / SNS / EventBridge / Step Functions</div>
+      <p>Function URL・S3イベント・SQS・SNS・スケジュール実行・Step Functionsまで、全部ローカルでそのまま動きます。</p></div>
     <div class="card"><div class="k">到達点</div><div class="v">自動集計ダッシュボード</div>
       <p>CSVを置くだけで処理・蓄積・表示まで走る仕組みを自分で再現できます。</p></div>
   </div>
@@ -289,7 +289,7 @@ curl "$(cat pipeline/dashboard-url.txt)?format=json"</code></pre>
 
 
 <section id="apps">
-  <h2><span class="no">6</span>サンプルアプリ集 — 典型パターン5種</h2>
+  <h2><span class="no">6</span>サンプルアプリ集 — 典型パターン6種</h2>
   <p class="lead">パイプライン（第5節）とは別の典型パターンを、独立したサンプルアプリとして
   <code>apps/</code> 以下に用意しました。各アプリは <code>setup.sh</code>（再実行可・冪等）と
   <code>demo.py</code>（動作確認）を持ち、2026-12-31にFloci上で全て実機確認済みです。</p>
@@ -305,6 +305,8 @@ curl "$(cat pipeline/dashboard-url.txt)?format=json"</code></pre>
       <td>SNS</td><td>非同期</td><td>ファンアウト、疎結合な連携</td></tr>
     <tr><td><a href="#app-parallel">parallel-montecarlo</a></td><td>大量タスク並列処理</td>
       <td>非同期invoke</td><td>非同期</td><td>スポットな大量計算、試行並列化</td></tr>
+    <tr><td><a href="#app-step-functions">step-functions-pipeline</a></td><td>ワークフロー制御</td>
+      <td>StartExecution</td><td>非同期（履歴で追跡）</td><td>順序・分岐・失敗処理のある業務フロー</td></tr>
   </table>
 
   <h3 id="app-bookmark">6.1 bookmark-api — API + DB CRUD（漫画ブックマーク管理）</h3>
@@ -418,7 +420,59 @@ python apps/parallel-montecarlo/demo.py --tasks 100  # タスク数を変える
   <div class="note">SQS・SNS・EventBridgeスケジュールも、すべてFlociでそのまま動きました。
   代替実装は不要でした。ただしSQS経由の並列スケールだけは再現されず（6.5参照）、
   並列処理サンプルは非同期invokeで実装しています。</div>
+
+  <h3 id="app-step-functions">6.6 step-functions-pipeline — ワークフロー制御（家計CSVパイプラインのStep Functions版）</h3>
+  <div class="flow">
+    <div class="step"><b>ProcessFiles（Map）</b><small>ファイルごとに並列: ValidateCsv → ImportCsv</small></div>
+    <div class="arrow">↓ 失敗は Catch → RecordFileFailure、一時エラーは Retry</div>
+    <div class="step"><b>Aggregate</b><small>成否と合計を集計</small></div>
+    <div class="arrow">↓</div>
+    <div class="step"><b>CheckAnySuccess（Choice）</b><small>成功0件 → RecordRunFailure → PipelineFailed（Fail）</small></div>
+    <div class="arrow">↓</div>
+    <div class="step"><b>CheckThreshold（Choice）</b><small>合計 &gt; 閾値 → Notify / それ以外 → SkipNotify（Pass）</small></div>
+  </div>
+  <p><b>何のパターンか</b>: 第5節のパイプラインと同じ題材を、Step Functionsの状態機械で
+  作り替えたものです。イベント駆動版では「CSVが置かれたらLambdaが起き、DynamoDBに書く」
+  という接続がS3イベント設定と各コードに分散していて、全体の流れは寄せ集めないと見えません。
+  こちらは遷移の全体が状態機械の定義（ASL）1か所に書かれていて、Lambdaは自分の仕事だけを
+  知っています。<b>各プロセスの完了と次プロセスの起動を、イベントではなく状態機械が制御する</b>
+  のが要点です。</p>
+  <p><b>状態の使い分け</b>: <code>Map</code> でファイルごとに並列処理し（<code>ItemSelector</code> で
+  run_idを配布、結果は <code>ResultPath</code> で入力に差し込み）、一時エラーだけ
+  <code>Retry</code>（指数バックオフ、最大3回）、検証エラーは再試行しても直らないので
+  <code>Catch</code> で記録して継続、<code>Choice</code> で「成功0件ならFail」
+  「閾値超えなら通知」を分岐します。取り込みの冪等キーはイベント駆動版と同じなので、
+  Retryや再実行で二重計上しません。</p>
+  <pre><code>./apps/step-functions-pipeline/setup.sh
+python apps/step-functions-pipeline/demo.py
+# == 正常系: 2ファイル並列取り込み → 閾値超えで通知 ==
+# status: SUCCEEDED
+# 遷移: ProcessFiles → ValidateCsv → ValidateCsv → ImportCsv → ImportCsv
+#       → Aggregate → CheckAnySuccess → CheckThreshold → Notify
+# output: {"total": 40600, "success_count": 2, "notified": true, ...}
+# == Retry + Catch: 一時失敗は再試行、壊れたCSVは記録して継続 ==
+# 遷移: ProcessFiles → ValidateCsv → ValidateCsv → RecordFileFailure
+#       → ImportCsv → Aggregate → CheckAnySuccess → CheckThreshold → Notify
+# == 全滅: 成功0件 → 記録してFail ==
+# status: FAILED / error: AllFilesFailed</code></pre>
+  <p><b>イベント駆動版との対比</b>: 流れの置き場所（分散 vs ASL 1か所）、
+  失敗・再試行の明示（部品ごとの設定 vs Retry/Catchを遷移として宣言）、
+  可視性（ログの寄せ集め vs 実行履歴がそのまま答え）、結合の強さ
+  （疎結合 vs 状態機械が全ステップを知る）が主な違いです。
+  「置かれたら反映」で十分ならイベント駆動が軽く、順序・分岐・失敗処理まで含めて
+  1つの業務として扱いたいなら状態機械に寄せる価値があります。</p>
+  <p><b>Flociでの制約（実測）</b>: ASL実行・Map・Choice・Retry・Catch・Fail・実行履歴まで
+  代替実装なしで動きました。ただし<b>Wait状態の待ち時間は最大30秒に切り詰められます</b>
+  （実AWSでは指定通りに眠ります）。長い待機を含むフローはローカルで時間感覚が再現されません。</p>
+  <p><b>実AWSでの注意</b>: Standardワークフローは状態遷移ごとに課金されるので、
+  細かすぎるステップ分割はコストとレイテンシに効きます。入出力ペイロード上限は256KBで、
+  大きなデータはS3に置いてキーだけ渡すのが定石です（このサンプルもその形）。
+  大量ファイルのMapは分散マップ（Distributed Map）で進捗管理と失敗アイテムの
+  再実行を任せられます。人手承認待ちは <code>.waitForTaskToken</code> で表現できます。</p>
+  <div class="note">Step FunctionsもFlociでそのまま動きました。代替実装は不要でした。
+  ただしWaitの30秒上限だけは実AWSと違うので注意してください。</div>
 </section>
+
 
 <section id="hands-on">
   <h2><span class="no">7</span>段階別ハンズオン</h2>
@@ -503,6 +557,7 @@ python apps/parallel-montecarlo/demo.py --tasks 100  # タスク数を変える
     <li><a href="https://docs.aws.amazon.com/lambda/latest/dg/lambda-urls.html">Lambda Function URL</a></li>
     <li><a href="https://docs.aws.amazon.com/AmazonS3/latest/userguide/NotificationHowTo.html">S3イベント通知</a></li>
     <li><a href="https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/Introduction.html">DynamoDB 開発者ガイド</a></li>
+    <li><a href="https://docs.aws.amazon.com/step-functions/latest/dg/welcome.html">AWS Step Functions 開発者ガイド</a></li>
   </ul>
   <p style="color:var(--muted);font-size:14px">サンプルCSVは架空の家計データです。認証情報はすべてダミーで、実AWSには一切接続しません。</p>
 </section>
